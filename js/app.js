@@ -10,7 +10,7 @@ window.MY4D = window.MY4D || {};
 
   const appState = {
     activeTab: 'predictor',
-    predOp: 'all',
+    predOp: 'all',          // 'all' | 'magnum' | 'sportstoto' | 'damacai' | 'sabah88' | 'stc' | 'cashsweep'
     predStrategy: 'ensemble',
     predWindow: '1y',
     predTier: 'top3_weighted',
@@ -48,6 +48,7 @@ window.MY4D = window.MY4D || {};
     }, 3200);
   }
 
+  // Retrieve draws for an operator key (including 'all' Big 3 combined)
   function getDrawsForOp(opKey) {
     if (opKey === 'all') return DS.getCombinedBigThreeDraws();
     return DS.state.datasets[opKey] || [];
@@ -65,6 +66,9 @@ window.MY4D = window.MY4D || {};
     return computed;
   }
 
+  // ========================
+  // THEME & CLOCK
+  // ========================
   function initTheme() {
     const saved = DS.loadJsonStorage(DS.STORAGE_KEYS.THEME, 'dark');
     applyTheme(saved === 'light' ? 'light' : 'dark');
@@ -106,6 +110,9 @@ window.MY4D = window.MY4D || {};
     }
   }
 
+  // ========================
+  // TABS & KEYBOARD NAV
+  // ========================
   function initTabs() {
     const tabs = Array.from(document.querySelectorAll('.tab-btn[role="tab"]'));
     tabs.forEach((btn, idx) => {
@@ -139,13 +146,21 @@ window.MY4D = window.MY4D || {};
     else if (tabKey === 'resources') renderResourcesView();
   }
 
+  // ========================
+  // KPI HEADER SUMMARY
+  // ========================
   function updateHeaderKpis() {
     const s = DS.getTotalStatsSummary();
     $('kpiDraws').textContent = s.totalDraws.toLocaleString();
     $('kpiNumbers').textContent = s.totalNumbers.toLocaleString();
-    $('kpiLatestDate').textContent = s.latest !== '0000-00-00' ? C.formatDateDisplay(s.latest) : '--';
-    $('kpiRange').textContent = `${s.earliest.slice(0, 4)}–${s.latest.slice(0, 4)} (Magnum, Toto, Da Ma Cai)`;
-    $('archiveStatusLine').textContent = `${s.totalDraws.toLocaleString()} draws indexed (${s.earliest.slice(0, 4)}–${s.latest}) • MIT + CC BY 4.0 Open Data`;
+    const hasData = s.totalDraws > 0 && s.latest !== '0000-00-00';
+    $('kpiLatestDate').textContent = hasData ? C.formatDateDisplay(s.latest) : 'Loading...';
+    $('kpiRange').textContent = hasData
+      ? `${s.earliest.slice(0, 4)}–${s.latest.slice(0, 4)} (Magnum, Toto, Da Ma Cai)`
+      : 'Syncing 1985–2026 MIT Archive...';
+    $('archiveStatusLine').textContent = hasData
+      ? `${s.totalDraws.toLocaleString()} draws indexed (${s.earliest.slice(0, 4)}–${s.latest}) • MIT + CC BY 4.0 Open Data`
+      : 'Loading 40-year Malaysia 4D open-data archive...';
 
     const dot = $('syncDot');
     if (DS.state.syncMeta.apiOnline || DS.state.syncMeta.githubOnline) {
@@ -157,7 +172,11 @@ window.MY4D = window.MY4D || {};
     }
   }
 
+  // ========================
+  // TAB 1: PREDICTOR LAB
+  // ========================
   function initPredictorControls() {
+    // Strategy dropdown (including Custom Formula option)
     const stratSel = $('predStrategy');
     stratSel.innerHTML = C.STRATEGIES.map((s) =>
       `<option value="${s.id}">${C.escapeHtml(s.name)} (${C.escapeHtml(s.tag)})</option>`
@@ -165,6 +184,7 @@ window.MY4D = window.MY4D || {};
     updateStrategyDesc();
     syncSlidersFromStrategy();
 
+    // Exclude digit toggle row (0-9)
     const exRow = $('excludeDigitRow');
     exRow.innerHTML = Array.from({ length: 10 }, (_, d) =>
       `<button type="button" class="digit-toggle" data-ex-digit="${d}" aria-pressed="false">${d}</button>`
@@ -189,6 +209,7 @@ window.MY4D = window.MY4D || {};
       });
     });
 
+    // Lock digit inputs: keep numeric single digit only
     ['lockD0', 'lockD1', 'lockD2', 'lockD3'].forEach((id) => {
       const inp = $(id);
       inp.addEventListener('input', () => {
@@ -204,6 +225,7 @@ window.MY4D = window.MY4D || {};
       runPredictions();
     });
 
+    // Weight & randomness sliders
     const sliderMap = [
       ['wPos', 'wPosVal', 'positional'],
       ['wHot', 'wHotVal', 'hot'],
@@ -230,6 +252,7 @@ window.MY4D = window.MY4D || {};
       runPredictions(false);
     });
 
+    // Score My Own 4D form
     $('scoreMyNumInput').addEventListener('input', (e) => {
       e.target.value = e.target.value.replace(/[^0-9]/g, '').slice(0, 4);
     });
@@ -273,6 +296,7 @@ window.MY4D = window.MY4D || {};
     $('btnGeneratePreds').addEventListener('click', () => runPredictions(true));
     $('btnBacktest').addEventListener('click', openBacktestModal);
 
+    // 1-Click Quick Presets
     $('btnPresetMaxHit').addEventListener('click', () => {
       appState.predOp = 'all';
       appState.predStrategy = 'ensemble';
@@ -305,7 +329,7 @@ window.MY4D = window.MY4D || {};
       updateStrategyDesc();
       syncSlidersFromStrategy();
       runPredictions(false);
-      showToast('EWMA Hot Momentum Preset: Last 100 Draws + Top 3 Weighted + 24-Perm iBox');
+      showToast('Hot Momentum Preset: Last 100 Draws + Top 3 Weighted + 24-Perm iBox');
     });
 
     $('btnPresetSmartRand').addEventListener('click', () => {
@@ -346,7 +370,6 @@ window.MY4D = window.MY4D || {};
       appState.matchDrawDay = !!e.target.checked;
       runPredictions(false);
     });
-
     $('btnResetFilters').addEventListener('click', () => {
       ['lockD0', 'lockD1', 'lockD2', 'lockD3'].forEach((id) => { $(id).value = ''; });
       $('predSeed').value = '';
@@ -399,6 +422,7 @@ window.MY4D = window.MY4D || {};
       { id: 'sportstoto', label: 'Sports Toto', color: C.OPERATORS.sportstoto.color, count: DS.state.datasets.sportstoto.length },
       { id: 'damacai', label: 'Da Ma Cai', color: C.OPERATORS.damacai.color, count: DS.state.datasets.damacai.length }
     ];
+    // Include East Malaysia operators once live API fetches their draws!
     for (const emId of C.EAST_MY_IDS) {
       if (DS.state.datasets[emId] && DS.state.datasets[emId].length > 0) {
         ops.push({
@@ -484,6 +508,7 @@ window.MY4D = window.MY4D || {};
       ? 0.28
       : (isReshuffle === true ? Math.max(0.18, appState.predRandomness) : appState.predRandomness);
 
+    // Determine upcoming Malaysia draw weekday for Draw-Day Affinity
     let targetWeekday = null;
     const nextDraw = C.getNextDrawInfo(DS.state.liveSchedule);
     if (nextDraw && nextDraw.date) {
@@ -512,6 +537,7 @@ window.MY4D = window.MY4D || {};
     const preds = E.generatePredictions(analytics, commonOpts, crossOps);
     appState.lastPredictions = preds;
 
+    // Also compute Top 4 Multi-Engine Consensus Picks across all 6 strategies
     const consensus = E.computeConsensusTop4(analytics, {
       locks,
       excludeDigits: Array.from(appState.excludeDigits),
@@ -653,9 +679,9 @@ window.MY4D = window.MY4D || {};
     const ev = pick.evidence;
     const rows = [
       ['Positional Drum Frequency', pick.breakdown.positional, Math.round(ev.weights.positional * 100), ev.contributions.positional],
-      ['EWMA Hot Momentum', pick.breakdown.hot, Math.round(ev.weights.hot * 100), ev.contributions.hot],
+      ['Hot Momentum (Recent Surge)', pick.breakdown.hot, Math.round(ev.weights.hot * 100), ev.contributions.hot],
       ['Overdue / Gap Reversion', pick.breakdown.overdue, Math.round(ev.weights.overdue * 100), ev.contributions.overdue],
-      ['Markov + 2D/3D Chain', pick.breakdown.markov, Math.round(ev.weights.markov * 100), ev.contributions.markov],
+      ['Markov Digit-Pair Chain', pick.breakdown.markov, Math.round(ev.weights.markov * 100), ev.contributions.markov],
       ['Sum & Parity Bell Balance', pick.breakdown.balanced, Math.round(ev.weights.balanced * 100), ev.contributions.balanced],
       ['Cross-Operator Sync', pick.breakdown.cross, Math.round(ev.weights.cross * 100), ev.contributions.cross]
     ];
@@ -736,17 +762,18 @@ window.MY4D = window.MY4D || {};
         <li><strong>Filter Your Rules First:</strong> Applies your Digit Locks (D1–D4), Excluded Digits (e.g. banning 4), and Structure Filter (e.g. 24-Perm All Different).</li>
         <li><strong>Score Every Candidate Across 6 Statistical Engines (0–100 each):</strong>
           <ul style="margin-top:4px">
-            <li><em>Empirical-Bayes Positional Drums (22%):</em> Dirichlet-shrunk drum frequencies + upcoming draw-day affinity.</li>
-            <li><em>EWMA Hot Momentum (20%):</em> Exponentially recency-decayed velocity (45-draw half-life).</li>
-            <li><em>Overdue Gap (16%):</em> Current drought vs median historical gap.</li>
-            <li><em>Markov + 2D/3D Chain (16%):</em> Digit transitions plus Front-2D, Back-2D, and Tail-3D (1+3D) density.</li>
-            <li><em>Sum &amp; Parity Balance (14%):</em> Alignment with peak 14–22 digit sum and balanced 2E/2O + 2B/2S.</li>
+            <li><em>Positional Drums (22%):</em> How often each digit (0–9) hit in Drums 1, 2, 3, and 4.</li>
+            <li><em>Hot Momentum (20%):</em> Recent hit velocity over the sliding window (last 15–60 draws).</li>
+            <li><em>Overdue Gap (16%):</em> How many draws since the number last appeared compared to the median gap.</li>
+            <li><em>Markov Digit-Chain (16%):</em> Empirical digit-to-digit pair frequency (D1→D2, D2→D3, D3→D4).</li>
+            <li><em>Sum &amp; Parity Balance (14%):</em> Alignment with the peak 14–22 digit sum zone and balanced 2E/2O + 2 Big/2 Small digits.</li>
             <li><em>Cross-Operator Sync (12%):</em> Combined hit strength across Magnum, Sports Toto, and Da Ma Cai.</li>
           </ul>
         </li>
-        <li><strong>Diversity Filter (No Duplicate iBox Sets):</strong> Ensures your Top 4 picks cover <strong>4 distinct iBox families (up to 96 unique permutations!)</strong>.</li>
-        <li><strong>Walk-Forward Auto-Calibration &amp; Backtest:</strong> Click <strong>Auto-Calibrate</strong> or <strong>Backtest</strong> to test all strategies strictly out-of-sample on past official draws.</li>
+        <li><strong>Diversity Filter (No Duplicate iBox Sets):</strong> If two top-ranked numbers share the exact same 4 digits rearranged (like <code>9450</code> and <code>9540</code>), the app keeps the strongest one so your Top 4 picks cover <strong>4 completely distinct iBox families (up to 96 unique permutations!)</strong>.</li>
+        <li><strong>Optional Shuffle / Lucky Seed:</strong> At <code>0% Randomness</code> (default), picks are 100% pure top math. Turning up the Randomness slider or clicking <strong>Smart High-Fit Random</strong> adds controlled jitter among high-scoring picks.</li>
       </ol>
+      <p class="muted" style="font-size:0.82rem;margin-bottom:0">Click <strong>Why #1?</strong> on any card to inspect the exact numbers behind that pick, or open <strong>Tune Formula Weights</strong> on the left to build your own custom weights.</p>
     `);
   }
 
@@ -852,6 +879,9 @@ window.MY4D = window.MY4D || {};
     }, 30);
   }
 
+  // ========================
+  // TAB 2: LIVE RESULTS
+  // ========================
   function initLiveResultsControls() {
     document.querySelectorAll('[data-live-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -867,6 +897,7 @@ window.MY4D = window.MY4D || {};
   }
 
   function renderLiveResultsView() {
+    // 1. Schedule strip
     const strip = $('scheduleStrip');
     const sched = DS.state.liveSchedule;
     if (sched && sched.length) {
@@ -878,6 +909,7 @@ window.MY4D = window.MY4D || {};
         </div>
       `).join('');
     } else {
+      // Compute next 5 regular Wed/Sat/Sun draws offline
       const upcoming = [];
       const mytNow = C.getMytParts(new Date());
       const base = new Date(`${mytNow.isoDate}T00:00:00+08:00`);
@@ -897,6 +929,7 @@ window.MY4D = window.MY4D || {};
       `).join('');
     }
 
+    // 2. Operator Result Boards
     const grid = $('liveResultsGrid');
     const opOrder = appState.liveFilter === 'all'
       ? [...C.BIG_THREE_IDS, ...C.EAST_MY_IDS, ...C.REGIONAL_IDS]
@@ -974,6 +1007,9 @@ window.MY4D = window.MY4D || {};
       : 'Showing latest bundled archive (2026-12-27) — click Refresh for live API';
   }
 
+  // ========================
+  // TAB 3: DEEP ANALYTICS
+  // ========================
   function initAnalyticsControls() {
     $('analyticsWindow').addEventListener('change', (e) => {
       appState.analyticsWindow = e.target.value;
@@ -1015,6 +1051,7 @@ window.MY4D = window.MY4D || {};
     CH.renderPatternBreakdown($('patternChartContainer'), analytics);
     CH.renderWeekdayBreakdown($('weekdayContainer'), analytics, (num) => openNumberModal(num));
 
+    // Rank Table
     const titles = {
       hotAll: 'Top 40 Hot Numbers (All 23 Prizes)',
       hotTop3: 'Top 40 Podium Champions (1st + 2nd + 3rd)',
@@ -1048,6 +1085,9 @@ window.MY4D = window.MY4D || {};
     });
   }
 
+  // ========================
+  // TAB 4: NUMBER & iBOX LOOKUP
+  // ========================
   function initLookupControls() {
     const inp = $('lookupInput');
     inp.addEventListener('input', () => {
@@ -1198,6 +1238,9 @@ window.MY4D = window.MY4D || {};
     });
   }
 
+  // ========================
+  // TAB 5: MY PICKS & RM PAYOUT CALCULATOR
+  // ========================
   function initSlipAndCalculator() {
     appState.savedPicks = DS.getSavedPicks();
     updateSavedBadge();
@@ -1420,6 +1463,9 @@ window.MY4D = window.MY4D || {};
     `;
   }
 
+  // ========================
+  // TAB 6: GITHUB FREE RESOURCES & DATA SYNC
+  // ========================
   function initResourcesControls() {
     $('btnSyncAll').addEventListener('click', () => triggerFullSync(true));
     $('btnSyncApiHub').addEventListener('click', () => triggerApiSyncOnly());
@@ -1452,6 +1498,7 @@ window.MY4D = window.MY4D || {};
   }
 
   function renderResourcesView() {
+    // Inventory table
     const tbody = $('datasetInventoryBody');
     const ops = [...C.BIG_THREE_IDS, ...C.EAST_MY_IDS, ...C.REGIONAL_IDS];
     tbody.innerHTML = ops.map((opId) => {
@@ -1486,6 +1533,7 @@ window.MY4D = window.MY4D || {};
       });
     });
 
+    // GitHub Resources Directory
     $('githubResourcesGrid').innerHTML = C.GITHUB_RESOURCES.map((r) => `
       <article class="resource-card">
         <div class="row-between">
@@ -1567,9 +1615,13 @@ window.MY4D = window.MY4D || {};
     }
   }
 
+  // ========================
+  // NATIVE DIALOG MODAL
+  // ========================
   function initDialog() {
     const dlg = $('appDialog');
     $('btnCloseDialog').addEventListener('click', () => dlg.close());
+    // Light-dismiss when clicking backdrop outside modal content
     dlg.addEventListener('click', (e) => {
       if (e.target === dlg) dlg.close();
     });
@@ -1582,16 +1634,21 @@ window.MY4D = window.MY4D || {};
     if (!dlg.open) dlg.showModal();
   }
 
+  // ========================
+  // BOOTSTRAP
+  // ========================
   function boot() {
     initTheme();
     initDialog();
     initTabs();
 
+    // 1. Instant offline boot from bundled 40-year datasets
     DS.initOffline();
     updateHeaderKpis();
     updateClockAndCountdown();
     setInterval(updateClockAndCountdown, 1000);
 
+    // 2. Initialize all modules
     initPredictorControls();
     initLiveResultsControls();
     initAnalyticsControls();
@@ -1599,11 +1656,16 @@ window.MY4D = window.MY4D || {};
     initSlipAndCalculator();
     initResourcesControls();
 
+    // 3. Render initial hero view immediately (100% offline on file:// — zero automatic network requests)
     runPredictions(false);
     renderLiveResultsView();
     renderResourcesView();
 
-    if (DS.getTotalStatsSummary().totalDraws === 0 && window.location.protocol.startsWith('http')) {
+    // 4. Hosted fallback only (e.g. GitHub Pages before bundled data/*.js files exist)
+    if (window.location.protocol.startsWith('http') && (!window.__MY4D_BUNDLED__ || DS.getTotalStatsSummary().totalDraws < 1000)) {
+      if ($('predCardsContainer')) {
+        $('predCardsContainer').innerHTML = '<p class="muted">Loading 40-year Malaysia 4D archive from GitHub (deadboy18/malaysia-4d)...</p>';
+      }
       triggerGithubSyncOnly();
     }
   }
