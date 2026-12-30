@@ -1,10 +1,13 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="zh-MY" data-theme="dark" data-lang="both">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>MY4D Pulse — Malaysia 4D Statistical Predictor &amp; Open-Data Lab</title>
-  <meta name="description" content="Malaysia 4D statistical analysis, ensemble number predictor, live results, iBox permutation inspector, and RM payout calculator powered by free open-source GitHub datasets.">
+  <meta name="theme-color" content="#f5b82e">
+  <title>MY4D Pulse — 马来西亚 4D 统计选号与数据实验室 / Malaysia 4D Statistical Lab</title>
+  <meta name="description" content="Bilingual (CN/EN) Malaysia 4D statistical analysis, ensemble number predictor, live results, iBox permutation prize checker, and RM payout calculator powered by open-source datasets.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23f5b82e'/%3E%3Ctext x='32' y='41' font-family='monospace' font-size='28' font-weight='900' text-anchor='middle' fill='%23111827'%3E4D%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
@@ -15,7 +18,7 @@
         <div>
           <h1 class="brand-title">
             MY4D Pulse
-            <span class="my-flag-pill">Malaysia Edition</span>
+            <span class="my-flag-pill">Malaysia 4D 双语版</span>
           </h1>
           <p class="brand-sub" id="archiveStatusLine">Loading 40-year Malaysia 4D archive...</p>
         </div>
@@ -25,6 +28,11 @@
         <div class="countdown-pill" id="drawCountdownPill" title="Malaysia Time (UTC+8) — Regular draws Wed / Sat / Sun 7:00 PM">
           <span class="pulse-dot offline" id="syncDot"></span>
           <span id="countdownText" class="mono">MYT --:--</span>
+        </div>
+        <div class="lang-switch" role="group" aria-label="Language toggle">
+          <button type="button" class="lang-btn active" data-lang-btn="both" title="Chinese + English">中英</button>
+          <button type="button" class="lang-btn" data-lang-btn="zh" title="简体中文">中文</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" title="English">EN</button>
         </div>
         <button type="button" class="btn btn-sm" id="btnSyncAll" title="Fetch latest draws from 4dlivetoday.com API and GitHub">
           Sync Live Data
@@ -61,7 +69,7 @@
 
   <main class="main-container">
     <div class="honesty-banner" role="note">
-      <div>
+      <div id="honestyBannerText">
         <strong>Data-Driven Statistical Explorer (Malaysia 21+, Non-Muslims Only):</strong>
         Magnum 4D, Sports Toto, and Da Ma Cai use physical transparent mechanical ball-draw machines — every draw is independent and random.
         Use this lab to explore 40+ years of real Malaysian draw history, test strategies with walk-forward backtesting, inspect iBox permutations, and calculate true RM payouts &amp; house edge responsibly.
@@ -71,22 +79,22 @@
     <!-- KPI Overview Strip -->
     <section class="kpi-strip" aria-label="Dataset summary">
       <div class="kpi-card">
-        <div class="kpi-label">Historical Draws Loaded</div>
+        <div class="kpi-label" id="kpiDrawsLbl">Historical Draws Loaded</div>
         <div class="kpi-value mono" id="kpiDraws">--</div>
         <div class="kpi-sub" id="kpiRange">Magnum &bull; Toto &bull; Da Ma Cai</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Winning Numbers Indexed</div>
+        <div class="kpi-label" id="kpiNumbersLbl">Winning Numbers Indexed</div>
         <div class="kpi-value mono" id="kpiNumbers">--</div>
         <div class="kpi-sub">All 23 prize slots normalized</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Latest Draw Recorded</div>
+        <div class="kpi-label" id="kpiLatestLbl">Latest Draw Recorded</div>
         <div class="kpi-value mono" id="kpiLatestDate">--</div>
         <div class="kpi-sub" id="kpiSourceStatus">Offline MIT Archive Ready</div>
       </div>
       <div class="kpi-card">
-        <div class="kpi-label">Next 7:00 PM MYT Draw</div>
+        <div class="kpi-label" id="kpiNextLbl">Next 7:00 PM MYT Draw</div>
         <div class="kpi-value mono" id="kpiNextDraw">--</div>
         <div class="kpi-sub" id="kpiNextKind">Wed / Sat / Sun + Special Tue</div>
       </div>
@@ -99,13 +107,13 @@
         <aside class="card" aria-label="Prediction settings">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Prediction Engine Controls</h2>
-              <p class="card-subtitle">Configure operator, model, constraints &amp; lucky seed</p>
+              <h2 class="card-title" id="ctrlTitle">Prediction Engine Controls</h2>
+              <p class="card-subtitle" id="ctrlSub">Configure operator, model, constraints &amp; lucky seed</p>
             </div>
           </div>
 
           <div class="field">
-            <span class="field-label">Quick Presets (1-Click Setup)</span>
+            <span class="field-label" id="lblPresets">Quick Presets (1-Click Setup)</span>
             <div class="preset-row">
               <button type="button" class="btn btn-sm preset-btn" id="btnPresetMaxHit" title="Sets All Big 3 + Ensemble + 24-Perm iBox for highest hit probability">
                 Max Hit % (iBox 24P)
@@ -130,123 +138,124 @@
           </div>
 
           <div class="field">
-            <span class="field-label">Target Operator</span>
+            <span class="field-label" id="lblTargetOp">Target Operator</span>
             <div class="op-pills" id="predOperatorPills"></div>
           </div>
 
           <div class="field">
-            <label for="predStrategy">Statistical Strategy</label>
+            <label for="predStrategy" id="lblStrategy">Statistical Strategy</label>
             <select id="predStrategy" class="select"></select>
             <div class="strategy-desc" id="predStrategyDesc"></div>
           </div>
 
           <div class="grid-2">
             <div class="field">
-              <label for="predWindow">History Lookback</label>
+              <label for="predWindow" id="lblWindow">History Lookback</label>
               <select id="predWindow" class="select">
-                <option value="all">All-Time (1985–2026)</option>
-                <option value="5y">Last 5 Years</option>
-                <option value="1y" selected>Last 1 Year</option>
-                <option value="last100">Last 100 Draws</option>
-                <option value="last30">Last 30 Draws</option>
+                <option value="all">全部 40 年 / All-Time (1985–2026)</option>
+                <option value="5y">最近 5 年 / Last 5 Years</option>
+                <option value="1y" selected>最近 1 年 / Last 1 Year</option>
+                <option value="last100">最近 100 期 / Last 100 Draw Dates</option>
+                <option value="last30">最近 30 期 / Last 30 Draw Dates</option>
               </select>
             </div>
             <div class="field">
-              <label for="predTier">Prize Focus</label>
+              <label for="predTier" id="lblTier">Prize Focus</label>
               <select id="predTier" class="select">
-                <option value="all">All 23 Prizes</option>
-                <option value="top3_weighted" selected>Top 3 Weighted</option>
-                <option value="top3_only">Top 3 Only</option>
-                <option value="p1_only">1st Prize Only</option>
+                <option value="all">全部 23 奖 / All 23 Prizes</option>
+                <option value="top3_weighted" selected>三甲加权 / Top 3 Weighted</option>
+                <option value="top3_only">仅看头二三奖 / Top 3 Only</option>
+                <option value="p1_only">仅看头奖 / 1st Prize Only</option>
               </select>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="field">
-              <label for="predPattern">Structure Filter</label>
+              <label for="predPattern" id="lblPattern">Structure Filter</label>
               <select id="predPattern" class="select">
-                <option value="any">Any Structure</option>
-                <option value="all_diff">All Different (24-Perm)</option>
-                <option value="one_pair">One Pair (12-Perm)</option>
-                <option value="two_pair">Two Pairs (6-Perm)</option>
-                <option value="triple">Triple (4-Perm)</option>
-                <option value="palindrome">Palindrome (ABBA)</option>
-                <option value="sequential">Sequential</option>
+                <option value="any">不限结构 / Any Structure</option>
+                <option value="all_diff">四字不同 24保 / All Diff (24P)</option>
+                <option value="one_pair">一对双字 12保 / One Pair (12P)</option>
+                <option value="two_pair">两对双字 6保 / Two Pairs (6P)</option>
+                <option value="triple">三同号 4保 / Triple (4P)</option>
+                <option value="palindrome">对称回文 / Palindrome (ABBA)</option>
+                <option value="sequential">顺子连号 / Sequential</option>
               </select>
             </div>
             <div class="field">
-              <label for="predCount">Number of Picks</label>
+              <label for="predCount" id="lblCount">Number of Picks</label>
               <select id="predCount" class="select">
-                <option value="4">4 Picks</option>
-                <option value="6">6 Picks</option>
-                <option value="8" selected>8 Picks</option>
-                <option value="12">12 Picks</option>
+                <option value="4">4 Picks / 4 组</option>
+                <option value="6">6 Picks / 6 组</option>
+                <option value="8" selected>8 Picks / 8 组</option>
+                <option value="12">12 Picks / 12 组</option>
               </select>
             </div>
           </div>
 
           <div class="field">
-            <span class="field-label">Lock Specific Position Digits (Optional)</span>
+            <span class="field-label" id="lblLockDigits">Lock Specific Position Digits (Optional)</span>
             <div class="lock-grid">
               <div class="lock-slot">
-                <span>1st (D1)</span>
+                <span>千位 (D1)</span>
                 <input type="text" inputmode="numeric" maxlength="1" class="input lock-input" id="lockD0" placeholder="*" aria-label="Lock first digit">
               </div>
               <div class="lock-slot">
-                <span>2nd (D2)</span>
+                <span>百位 (D2)</span>
                 <input type="text" inputmode="numeric" maxlength="1" class="input lock-input" id="lockD1" placeholder="*" aria-label="Lock second digit">
               </div>
               <div class="lock-slot">
-                <span>3rd (D3)</span>
+                <span>十位 (D3)</span>
                 <input type="text" inputmode="numeric" maxlength="1" class="input lock-input" id="lockD2" placeholder="*" aria-label="Lock third digit">
               </div>
               <div class="lock-slot">
-                <span>4th (D4)</span>
+                <span>个位 (D4)</span>
                 <input type="text" inputmode="numeric" maxlength="1" class="input lock-input" id="lockD3" placeholder="*" aria-label="Lock fourth digit">
               </div>
             </div>
           </div>
 
           <div class="field">
-            <span class="field-label">Exclude Digits (Click to Ban, e.g. 4)</span>
+            <span class="field-label" id="lblExcludeDigits">Exclude Digits (Click to Ban, e.g. 4)</span>
             <div class="digit-toggle-row" id="excludeDigitRow"></div>
           </div>
 
           <div class="field">
-            <label for="predSeed">Lucky Seed (Optional — Car Plate, Birthday, Dream)</label>
-            <input type="text" id="predSeed" class="input" placeholder="e.g. WXY 8828, 1995-08-18, Snake">
+            <label for="predSeed" id="lblSeed">Lucky Inspiration (Car Plate, Birthday, Dream CN/EN)</label>
+            <input type="text" id="predSeed" class="input" placeholder="例: WXY 8828, 1995-08-18, 蛇 / Snake, 发财">
+            <div id="decodedSeedStrip" class="decoded-seed-strip"></div>
           </div>
 
           <details class="tune-panel" id="customWeightsDetails">
-            <summary>Tune Formula Weights &amp; Randomness</summary>
+            <summary id="summaryTune">Tune Formula Weights &amp; Randomness</summary>
             <div class="tune-body">
               <div class="slider-row">
-                <label for="wPos"><span>Positional Drums</span><strong class="mono" id="wPosVal">22%</strong></label>
+                <label for="wPos"><span>位频 Positional Drums</span><strong class="mono" id="wPosVal">22%</strong></label>
                 <input type="range" id="wPos" min="0" max="100" value="22">
               </div>
               <div class="slider-row">
-                <label for="wHot"><span>Hot Momentum</span><strong class="mono" id="wHotVal">20%</strong></label>
+                <label for="wHot"><span>热号 Hot Momentum</span><strong class="mono" id="wHotVal">20%</strong></label>
                 <input type="range" id="wHot" min="0" max="100" value="20">
               </div>
               <div class="slider-row">
-                <label for="wOver"><span>Overdue Gap</span><strong class="mono" id="wOverVal">16%</strong></label>
+                <label for="wOver"><span>遗漏 Overdue Gap</span><strong class="mono" id="wOverVal">16%</strong></label>
                 <input type="range" id="wOver" min="0" max="100" value="16">
               </div>
               <div class="slider-row">
-                <label for="wMark"><span>Markov Pairs</span><strong class="mono" id="wMarkVal">16%</strong></label>
+                <label for="wMark"><span>连号链 Markov Pairs</span><strong class="mono" id="wMarkVal">16%</strong></label>
                 <input type="range" id="wMark" min="0" max="100" value="16">
               </div>
               <div class="slider-row">
-                <label for="wBal"><span>Sum &amp; Parity Balance</span><strong class="mono" id="wBalVal">14%</strong></label>
+                <label for="wBal"><span>和值奇偶 Sum &amp; Parity</span><strong class="mono" id="wBalVal">14%</strong></label>
                 <input type="range" id="wBal" min="0" max="100" value="14">
               </div>
               <div class="slider-row">
-                <label for="wCross"><span>Cross-Operator Sync</span><strong class="mono" id="wCrossVal">12%</strong></label>
+                <label for="wCross"><span>三家共振 Cross-Op Sync</span><strong class="mono" id="wCrossVal">12%</strong></label>
                 <input type="range" id="wCross" min="0" max="100" value="12">
               </div>
               <div class="slider-row" style="padding-top:6px;border-top:1px solid var(--border-subtle)">
-                <label for="wRand"><span>Randomness / Shuffle</span><strong class="mono" id="wRandVal">0% (Pure Top Math)</strong></label>
+                <label for="wRand"><span>随机扰动 Randomness</span><strong class="mono" id="wRandVal">0% (Pure Top Math)</strong></label>
                 <input type="range" id="wRand" min="0" max="30" value="0">
               </div>
             </div>
@@ -271,12 +280,12 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Top 4 Multi-Engine Consensus Picks</h2>
+                <h2 class="card-title" id="consensusTitle">Top 4 Multi-Engine Consensus Picks</h2>
                 <p class="card-subtitle" id="consensusFormulaNote">Numbers that score highest across all 6 independent statistical engines simultaneously</p>
               </div>
               <form class="row-gap" id="scoreMyNumForm" title="Score any 4-digit number against all 10,000 combinations">
                 <input type="text" inputmode="numeric" maxlength="4" id="scoreMyNumInput" class="input mono" style="width:92px;text-align:center;font-weight:700;padding:6px 8px" placeholder="8838" aria-label="Score my own 4D number">
-                <button type="submit" class="btn btn-sm">Score My 4D</button>
+                <button type="submit" class="btn btn-sm" id="btnScoreMyNum">Score My 4D</button>
               </form>
             </div>
             <div class="consensus-grid" id="consensusTop4Grid"></div>
@@ -301,8 +310,8 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Active Drum Signal Snapshot</h3>
-                <p class="card-subtitle">Top empirical digit per drum position in the selected lookback window</p>
+                <h3 class="card-title" id="drumSnapTitle">Active Drum Signal Snapshot</h3>
+                <p class="card-subtitle" id="drumSnapSub">Top empirical digit per drum position in the selected lookback window</p>
               </div>
             </div>
             <div id="predSignalSnapshot" class="grid-2"></div>
@@ -316,11 +325,11 @@
       <div class="card mb-12">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Upcoming Malaysia 4D Draw Schedule</h2>
-            <p class="card-subtitle">Regular Wed / Sat / Sun + Special Tuesday draws at 7:00 PM MYT (UTC+8)</p>
+            <h2 class="card-title">开彩时间表 / Upcoming Malaysia 4D Draw Schedule</h2>
+            <p class="card-subtitle">常规周三/周六/周日 + 周二特别期 7:00 PM MYT (UTC+8)</p>
           </div>
           <div class="row-gap">
-            <button type="button" class="btn btn-sm btn-primary" id="btnRefreshLive">Refresh Live Results</button>
+            <button type="button" class="btn btn-sm btn-primary" id="btnRefreshLive">刷新最新开彩 / Refresh Live</button>
           </div>
         </div>
         <div class="schedule-strip" id="scheduleStrip"></div>
@@ -328,8 +337,8 @@
 
       <div class="row-between mb-12">
         <div class="row-gap">
-          <button type="button" class="op-pill active" data-live-filter="malaysia">Malaysia (Big 3 + East MY)</button>
-          <button type="button" class="op-pill" data-live-filter="all">All Regional (+ SG / GD)</button>
+          <button type="button" class="op-pill active" data-live-filter="malaysia">全马开彩 / Malaysia (Big 3 + East MY)</button>
+          <button type="button" class="op-pill" data-live-filter="all">全部地区 / All Regional (+ SG / GD)</button>
         </div>
         <span class="muted" style="font-size:0.8rem" id="liveUpdatedLabel">Showing latest archived draws</span>
       </div>
@@ -344,18 +353,18 @@
           <div class="op-pills" id="analyticsOpPills" style="margin-bottom:0"></div>
           <div class="row-gap">
             <select id="analyticsWindow" class="select" style="width:auto">
-              <option value="all">All-Time</option>
-              <option value="5y">Last 5 Years</option>
-              <option value="1y">Last 1 Year</option>
-              <option value="last100">Last 100 Draws</option>
+              <option value="all">全部 40 年 / All-Time</option>
+              <option value="5y">最近 5 年 / Last 5 Years</option>
+              <option value="1y">最近 1 年 / Last 1 Year</option>
+              <option value="last100">最近 100 期 / Last 100 Draw Dates</option>
             </select>
             <select id="analyticsTierRank" class="select" style="width:auto">
-              <option value="hotAll">Rank: Hot (All 23 Prizes)</option>
-              <option value="hotTop3">Rank: Hot Top 3 Podium</option>
-              <option value="hotP1">Rank: 1st Prize Kings</option>
-              <option value="hotRecent">Rank: Recent Surge</option>
-              <option value="overdue">Rank: Most Overdue (Gap)</option>
-              <option value="coldSeen">Rank: Coldest Drawn</option>
+              <option value="hotAll">最旺号码 (全部23奖) / Hot All</option>
+              <option value="hotTop3">三甲常客 (头二三奖) / Hot Top 3</option>
+              <option value="hotP1">头奖之王 / 1st Prize Kings</option>
+              <option value="hotRecent">近期连旺 / Recent Surge</option>
+              <option value="overdue">最久未开 (大遗漏) / Most Overdue</option>
+              <option value="coldSeen">历史最冷 / Coldest Drawn</option>
             </select>
           </div>
         </div>
@@ -365,7 +374,7 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">4&times;10 Positional Drum Digit Heatmap &amp; Chi-Square Fairness</h2>
+              <h2 class="card-title">4&times;10 摇珠桶位置热力图 &amp; 卡方公平性检验 / Positional Drum Heatmap &amp; Chi&sup2;</h2>
               <p class="card-subtitle" id="heatmapSubtitle">Percentage of hits per digit (0–9) in each drum position vs 10.00% uniform expectation</p>
             </div>
           </div>
@@ -376,8 +385,8 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Digit Sum Bell Curve (0–36)</h3>
-                <p class="card-subtitle">Empirical sum of all 4 digits — peak probability sits at 14–22</p>
+                <h3 class="card-title">四码总和钟形曲线 (0–36) / Digit Sum Bell Curve</h3>
+                <p class="card-subtitle">黄金高概率区间位于 14–22 点 / Peak probability sits at 14–22</p>
               </div>
             </div>
             <div id="sumChartContainer"></div>
@@ -386,8 +395,8 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h3 class="card-title">Number Structure &amp; Parity Breakdown</h3>
-                <p class="card-subtitle">Observed distribution vs exact combinatorial probability</p>
+                <h3 class="card-title">包字形态与奇偶分布 / Structure &amp; Parity Breakdown</h3>
+                <p class="card-subtitle">历史实际占比 vs 数学理论概率 / Observed vs Combinatorial Theory</p>
               </div>
             </div>
             <div id="patternChartContainer"></div>
@@ -398,7 +407,7 @@
           <div class="card-header">
             <div>
               <h3 class="card-title" id="rankTableTitle">Hot Numbers Leaderboard</h3>
-              <p class="card-subtitle">Click any 4D number to inspect its full 40-year history and iBox permutations</p>
+              <p class="card-subtitle">点击任意号码查看 40 年中奖明细与 iBox 全保组合 / Click any number to inspect</p>
             </div>
           </div>
           <div class="table-scroll">
@@ -406,15 +415,15 @@
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>4D Number</th>
-                  <th>Total Hits</th>
-                  <th>1st</th>
-                  <th>2nd</th>
-                  <th>3rd</th>
-                  <th>Special</th>
-                  <th>Consol</th>
-                  <th>Current Gap</th>
-                  <th>Action</th>
+                  <th>4D 号码</th>
+                  <th>总次数 Total</th>
+                  <th>头奖 1st</th>
+                  <th>二奖 2nd</th>
+                  <th>三奖 3rd</th>
+                  <th>特别 Sp</th>
+                  <th>安慰 Co</th>
+                  <th>遗漏期数 Gap</th>
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody id="rankTableBody"></tbody>
@@ -425,8 +434,8 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h3 class="card-title">Top Winning Numbers by Draw Day</h3>
-              <p class="card-subtitle">Wednesday, Saturday, Sunday regular draws &amp; Tuesday special draws</p>
+              <h3 class="card-title">各开彩日最旺号码 / Top Winning Numbers by Draw Day</h3>
+              <p class="card-subtitle">周三 / 周六 / 周日 常规期 &amp; 周二特别期</p>
             </div>
           </div>
           <div id="weekdayContainer"></div>
@@ -439,14 +448,14 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">4D Number History &amp; iBox Permutation Inspector</h2>
-            <p class="card-subtitle">Search any 4-digit number across 40+ years of Magnum, Sports Toto, Da Ma Cai + live East Malaysia / SG API</p>
+            <h2 class="card-title">4D 历史查号 &amp; iBox 全保排列透视 / Number History &amp; iBox Inspector</h2>
+            <p class="card-subtitle">查询任意 4 位号码在万能、多多、大马彩 40+ 年历史及东马/新加坡开奖记录</p>
           </div>
         </div>
         <form class="lookup-bar" id="lookupForm">
           <input type="text" inputmode="numeric" maxlength="4" id="lookupInput" class="input lookup-input" placeholder="8838" value="8838" aria-label="Enter 4-digit number">
-          <button type="submit" class="btn btn-primary">Inspect Number</button>
-          <button type="button" class="btn" id="btnRandomLookup">Random 4D</button>
+          <button type="submit" class="btn btn-primary">查询号码 / Inspect</button>
+          <button type="button" class="btn" id="btnRandomLookup">随机 / Random 4D</button>
         </form>
         <div id="lookupResultsArea"></div>
       </div>
@@ -458,27 +467,42 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">My Saved 4D Picks / Watchlist</h2>
-              <p class="card-subtitle">Saved locally in your browser — check instantly against latest draws</p>
+              <h2 class="card-title" id="slipTitle">My Saved 4D Picks / Watchlist</h2>
+              <p class="card-subtitle" id="slipSub">Checks Straight &amp; iBox/iPerm wins against Latest Draw &amp; Last 10 Draws</p>
             </div>
             <div class="row-gap">
-              <button type="button" class="btn btn-sm btn-primary" id="btnCheckSlip">Check vs Latest</button>
-              <button type="button" class="btn btn-sm" id="btnCopySlipText">Copy Slip Text</button>
-              <button type="button" class="btn btn-sm" id="btnClearSlip">Clear All</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btnCheckSlip">对奖 / Check Prizes</button>
+              <button type="button" class="btn btn-sm" id="btnCopySlipText">复制号码单 / Copy</button>
+              <button type="button" class="btn btn-sm" id="btnClearSlip">清空 / Clear</button>
             </div>
           </div>
 
+          <!-- Responsible Entertainment Budget Guard -->
+          <div class="budget-guard-box mb-12">
+            <div class="row-between">
+              <label for="budgetCapInput" id="lblBudgetCap" style="font-size:0.8rem;font-weight:700;margin:0">
+                每期理性娱乐预算上限 / Per-Draw Budget Cap (RM)
+              </label>
+              <input type="number" id="budgetCapInput" class="input mono" style="width:92px;padding:4px 8px;text-align:right;font-weight:700" min="1" max="5000" value="10">
+            </div>
+            <div id="budgetMeterBox" class="mt-12"></div>
+          </div>
+
           <form class="row-gap mb-12" id="addCustomPickForm">
-            <input type="text" inputmode="numeric" maxlength="4" id="customPickNum" class="input mono" style="width:110px;text-align:center;font-weight:700" placeholder="1234" aria-label="4D number to save">
-            <select id="customPickOp" class="select" style="width:140px">
-              <option value="all">Big 3</option>
-              <option value="magnum">Magnum</option>
-              <option value="sportstoto">Sports Toto</option>
-              <option value="damacai">Da Ma Cai</option>
+            <input type="text" inputmode="numeric" maxlength="4" id="customPickNum" class="input mono" style="width:94px;text-align:center;font-weight:700" placeholder="1234" aria-label="4D number to save">
+            <select id="customPickOp" class="select" style="width:124px">
+              <option value="all">三家 Big 3</option>
+              <option value="magnum">万能 Magnum</option>
+              <option value="sportstoto">多多 Toto</option>
+              <option value="damacai">大马彩 DMC</option>
             </select>
-            <input type="number" id="customPickBig" class="input mono" style="width:82px" min="0" max="1000" value="1" title="RM Big bet" aria-label="RM Big">
-            <input type="number" id="customPickSmall" class="input mono" style="width:82px" min="0" max="1000" value="1" title="RM Small bet" aria-label="RM Small">
-            <button type="submit" class="btn btn-sm">Add</button>
+            <select id="customPickMode" class="select" style="width:118px" aria-label="Bet mode Straight or iBox">
+              <option value="ibox" selected>iBox 全保</option>
+              <option value="straight">正字 Straight</option>
+            </select>
+            <input type="number" id="customPickBig" class="input mono" style="width:68px" min="0" max="1000" value="1" title="RM Big (大万)" aria-label="RM Big">
+            <input type="number" id="customPickSmall" class="input mono" style="width:68px" min="0" max="1000" value="1" title="RM Small (小万)" aria-label="RM Small">
+            <button type="submit" class="btn btn-sm">+ 加入 / Add</button>
           </form>
 
           <div id="savedPicksList"></div>
@@ -488,33 +512,33 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Malaysia 4D RM Payout &amp; House Edge Calculator</h2>
-              <p class="card-subtitle">Exact fixed-odds payouts across Magnum, Sports Toto &amp; Da Ma Cai</p>
+              <h2 class="card-title" id="calcTitle">Malaysia 4D RM Payout &amp; House Edge Calculator</h2>
+              <p class="card-subtitle" id="calcSub">Exact fixed-odds payouts across Magnum, Sports Toto &amp; Da Ma Cai</p>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="field">
-              <label for="calcNum">Sample Number (Determines iPerm Count)</label>
+              <label for="calcNum">号码样本 (自动识别几保) / Sample Number</label>
               <input type="text" inputmode="numeric" maxlength="4" id="calcNum" class="input mono" value="1234">
             </div>
             <div class="field">
-              <label for="calcMode">Bet Mode</label>
+              <label for="calcMode">投注方式 / Bet Mode</label>
               <select id="calcMode" class="select">
-                <option value="straight">Straight (Exact Order)</option>
-                <option value="iperm">iBox / iPerm / mBox (Any Order)</option>
-                <option value="roll">4D Roll (10 Straight Combos)</option>
+                <option value="straight">正字 Straight (Exact Order)</option>
+                <option value="iperm">全保 iBox / iPerm / mBox (Any Order)</option>
+                <option value="roll">滚字 4D Roll (10 Combos)</option>
               </select>
             </div>
           </div>
 
           <div class="grid-2">
             <div class="field">
-              <label for="calcBigRm">Big (ABC) Stake (RM)</label>
+              <label for="calcBigRm">大万 Big Stake (RM)</label>
               <input type="number" id="calcBigRm" class="input mono" min="0" max="10000" value="2">
             </div>
             <div class="field">
-              <label for="calcSmallRm">Small (A) Stake (RM)</label>
+              <label for="calcSmallRm">小万 Small Stake (RM)</label>
               <input type="number" id="calcSmallRm" class="input mono" min="0" max="10000" value="1">
             </div>
           </div>
@@ -530,23 +554,23 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Live Data Synchronization Hub</h2>
-              <p class="card-subtitle">This web app runs 100% offline with bundled MIT data and syncs live directly in your browser (no paid keys)</p>
+              <h2 class="card-title">免费数据同步中心 / Live Data Synchronization Hub</h2>
+              <p class="card-subtitle">首次联网同步后，40 年完整历史数据自动永久缓存到浏览器 IndexedDB，离线秒开！</p>
             </div>
             <div class="row-gap">
-              <button type="button" class="btn btn-primary" id="btnSyncApiHub">Sync 4dlivetoday API</button>
-              <button type="button" class="btn" id="btnSyncGithubHub">Sync GitHub CSV Archive</button>
+              <button type="button" class="btn btn-primary" id="btnSyncApiHub">同步最新开彩 API / Sync Live API</button>
+              <button type="button" class="btn" id="btnSyncGithubHub">同步 40 年历史库 / Sync 40Y Archive</button>
             </div>
           </div>
-          <div id="syncStatusLog" class="strategy-desc">Ready. Bundled historical archive loaded (up to 2026-12-27).</div>
+          <div id="syncStatusLog" class="strategy-desc">Ready. Checking local IndexedDB &amp; archive cache...</div>
           <div class="table-scroll mt-12">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Operator</th>
-                  <th>Region</th>
-                  <th>Draws Loaded</th>
-                  <th>Date Range</th>
+                  <th>Operator / 开彩公司</th>
+                  <th>Region / 地区</th>
+                  <th>Draws Loaded / 期数</th>
+                  <th>Date Range / 日期范围</th>
                   <th>Export CSV</th>
                 </tr>
               </thead>
@@ -558,21 +582,21 @@
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Custom CSV Import (Optional)</h2>
+              <h2 class="card-title">导入自定义 CSV / Custom CSV Import (Optional)</h2>
               <p class="card-subtitle">Import your own Malaysia 4D CSV archive (deadboy18 format or Date + winning numbers)</p>
             </div>
           </div>
           <div class="row-gap">
             <select id="importOpSelect" class="select" style="width:200px">
-              <option value="magnum">Magnum 4D</option>
-              <option value="sportstoto">Sports Toto 4D</option>
-              <option value="damacai">Da Ma Cai 1+3D</option>
-              <option value="sabah88">Sabah 88 4D</option>
-              <option value="stc">Sandakan STC 4D</option>
-              <option value="cashsweep">Sarawak Cash Sweep</option>
+              <option value="magnum">Magnum 4D (万能)</option>
+              <option value="sportstoto">Sports Toto 4D (多多)</option>
+              <option value="damacai">Da Ma Cai 1+3D (大马彩)</option>
+              <option value="sabah88">Sabah 88 4D (沙巴88)</option>
+              <option value="stc">Sandakan STC 4D (山打根)</option>
+              <option value="cashsweep">Sarawak Cash Sweep (砂拉越)</option>
             </select>
             <input type="file" id="csvFileInput" accept=".csv,.txt" class="input" style="max-width:340px">
-            <button type="button" class="btn" id="btnImportCsv">Import File</button>
+            <button type="button" class="btn" id="btnImportCsv">导入文件 / Import</button>
           </div>
         </div>
 
@@ -598,7 +622,7 @@
         (<a href="https://github.com/oddsflowai-team/4dlivetoday-mcp" target="_blank" rel="noopener noreferrer">oddsflowai-team/4dlivetoday-mcp</a>, CC BY 4.0), compiled from each operator's official site.
       </div>
       <div>
-        For analytical &amp; entertainment use only (Malaysia 21+, non-Muslims). No algorithm can guarantee lottery results. Play responsibly.
+        仅供统计学习与理性娱乐（马来西亚 21 岁以上非穆斯林）&bull; No algorithm can guarantee lottery results. Play responsibly.
       </div>
     </div>
   </footer>
@@ -614,13 +638,14 @@
 
   <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 
-  <!-- Offline Historical Malaysia 4D Bundles (MIT — deadboy18/malaysia-4d) -->
+  <!-- Optional Local Historical Malaysia 4D Bundles (populated by scripts/sync_data.py or cached automatically in IndexedDB) -->
   <script defer src="data/magnum_draws.js"></script>
   <script defer src="data/sportstoto_draws.js"></script>
   <script defer src="data/damacai_draws.js"></script>
 
   <!-- Core Application Scripts (Works on both file:// and HTTP/HTTPS) -->
   <script defer src="js/constants.js"></script>
+  <script defer src="js/i18n.js"></script>
   <script defer src="js/engine.js"></script>
   <script defer src="js/data-store.js"></script>
   <script defer src="js/charts.js"></script>

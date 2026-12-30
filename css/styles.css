@@ -22,7 +22,7 @@
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
@@ -197,6 +197,36 @@ a:hover {
   box-shadow: 0 0 0 3px var(--gold-soft);
 }
 
+/* Language Switcher */
+.lang-switch {
+  display: inline-flex;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.lang-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 5px 9px;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.lang-btn:hover {
+  color: var(--text-primary);
+}
+
+.lang-btn.active {
+  background: var(--gold);
+  color: #111827;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -292,7 +322,7 @@ a:hover {
   background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 0.88rem;
+  font-size: 0.86rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -560,6 +590,46 @@ a:hover {
   text-decoration: line-through;
 }
 
+/* Decoded Lucky Inspiration Strip */
+.decoded-seed-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.seed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  border: 1px solid color-mix(in srgb, var(--gold) 45%, var(--border-subtle));
+  font-size: 0.74rem;
+}
+
+.seed-chip-btn {
+  border: none;
+  background: transparent;
+  color: var(--gold);
+  font-family: var(--font-mono);
+  font-weight: 800;
+  cursor: pointer;
+  padding: 0;
+}
+
+.seed-chip-add {
+  border: none;
+  background: var(--gold-soft);
+  color: var(--gold);
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  cursor: pointer;
+}
+
 .strategy-desc {
   font-size: 0.78rem;
   color: var(--text-secondary);
@@ -728,7 +798,6 @@ a:hover {
   color: var(--emerald);
 }
 
-/* Plain-English Why Picked Box on Each Card */
 .why-box {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -1363,7 +1432,43 @@ a:hover {
   border-color: var(--gold);
 }
 
-/* Ticket Slip & RM Payout Calculator */
+/* Ticket Slip, Budget Guard & RM Payout Calculator */
+.budget-guard-box {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+.budget-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  overflow: hidden;
+  margin-top: 6px;
+}
+
+.budget-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.mode-toggle-pill {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--gold);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mode-toggle-pill:hover {
+  border-color: var(--gold);
+}
+
 .slip-item {
   display: flex;
   align-items: center;

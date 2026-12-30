@@ -3,9 +3,8 @@
 window.MY4D = window.MY4D || {};
 
 window.MY4D.ENGINE = (function () {
-  const { normalize4D, BIG_THREE_IDS } = window.MY4D.CONSTANTS;
+  const { normalize4D } = window.MY4D.CONSTANTS;
 
-  // Deterministic PRNG (Mulberry32) for reproducible seed-based predictions
   function hashSeed(str) {
     let h = 2166136261 >>> 0;
     for (let i = 0; i < str.length; i++) {
@@ -27,7 +26,6 @@ window.MY4D.ENGINE = (function () {
     };
   }
 
-  // Classify permutation type of a 4D string
   function getPermInfo(num) {
     const counts = {};
     for (let i = 0; i < 4; i++) {
@@ -41,7 +39,6 @@ window.MY4D.ENGINE = (function () {
     return { type: 'all_diff', perms: 24 };
   }
 
-  // Generate all unique permutations (iBox / iPerm / mBox)
   function getPermutations(num) {
     const s = normalize4D(num);
     if (!s) return [];
@@ -65,7 +62,10 @@ window.MY4D.ENGINE = (function () {
     return Array.from(results).sort();
   }
 
-  // Inspect structural properties of a 4D number
+  function getPermSignature(num) {
+    return String(num).split('').sort().join('');
+  }
+
   function inspectNumberTraits(num) {
     const d0 = num.charCodeAt(0) - 48;
     const d1 = num.charCodeAt(1) - 48;
@@ -110,13 +110,29 @@ window.MY4D.ENGINE = (function () {
     };
   }
 
-  // Slice draws according to lookback window
+  function sliceByUniqueDrawDates(draws, targetUniqueDates) {
+    if (!draws || draws.length <= targetUniqueDates) return draws || [];
+    let seenDates = 0;
+    let lastDate = null;
+    for (let i = draws.length - 1; i >= 0; i--) {
+      const dt = draws[i].date;
+      if (dt !== lastDate) {
+        seenDates++;
+        lastDate = dt;
+        if (seenDates > targetUniqueDates) {
+          return draws.slice(i + 1);
+        }
+      }
+    }
+    return draws;
+  }
+
   function filterDrawsByWindow(draws, windowKey) {
     if (!draws || draws.length === 0) return [];
     if (!windowKey || windowKey === 'all') return draws;
-    if (windowKey === 'last30') return draws.slice(-30);
-    if (windowKey === 'last100') return draws.slice(-100);
-    if (windowKey === 'last300') return draws.slice(-300);
+    if (windowKey === 'last30') return sliceByUniqueDrawDates(draws, 30);
+    if (windowKey === 'last100') return sliceByUniqueDrawDates(draws, 100);
+    if (windowKey === 'last300') return sliceByUniqueDrawDates(draws, 300);
     const latestDate = draws[draws.length - 1].date;
     if (!latestDate) return draws;
     const latestYear = Number(latestDate.slice(0, 4));
@@ -131,7 +147,6 @@ window.MY4D.ENGINE = (function () {
     return draws;
   }
 
-  // Weight per prize tier according to selected mode
   function getTierWeights(tierMode) {
     if (tierMode === 'p1_only') return { p1: 1, p2: 0, p3: 0, sp: 0, co: 0 };
     if (tierMode === 'top3_weighted') return { p1: 5.0, p2: 3.0, p3: 2.0, sp: 0.6, co: 0.3 };
@@ -139,7 +154,6 @@ window.MY4D.ENGINE = (function () {
     return { p1: 1, p2: 1, p3: 1, sp: 1, co: 1 };
   }
 
-  // Chi-square upper-tail approximation for df = 9 (digits 0-9) using Wilson-Hilferty
   function chiSquarePValueDf9(chi2) {
     if (chi2 <= 0) return 1.0;
     const df = 9;
@@ -150,7 +164,6 @@ window.MY4D.ENGINE = (function () {
     return z > 0 ? Math.max(0, Math.min(1, prob)) : Math.max(0, Math.min(1, 1 - prob));
   }
 
-  // Exact hypergeometric probability of hitting >=1 of 23 winning Big slots with k unique permutations
   function exactIboxHitPct(perms, operatorCount) {
     const k = Math.max(1, Math.min(24, Number(perms) || 1));
     const ops = Math.max(1, Number(operatorCount) || 1);
@@ -162,7 +175,45 @@ window.MY4D.ENGINE = (function () {
     return pHitTotal * 100;
   }
 
-  // Core Analytics Computer for an array of draws (oldest -> newest)
+  function evaluatePickWinsOnDraw(pick, draw, opShortName) {
+    if (!pick || !draw || !pick.num) return [];
+    const PAYOUTS = window.MY4D.CONSTANTS.PAYOUTS;
+    const mode = pick.mode === 'straight' ? 'straight' : 'ibox';
+    const targetNum = pick.num;
+    const targetSig = getPermSignature(targetNum);
+    const permInfo = getPermInfo(targetNum);
+    const bigStake = Math.max(0, Number(pick.bigRm) || 0);
+    const smallStake = Math.max(0, Number(pick.smallRm) || 0);
+
+    const bigTbl = mode === 'ibox' ? (PAYOUTS.ipermBig[permInfo.perms] || PAYOUTS.ipermBig[24]) : PAYOUTS.big;
+    const smallTbl = mode === 'ibox' ? (PAYOUTS.ipermSmall[permInfo.perms] || PAYOUTS.ipermSmall[24]) : PAYOUTS.small;
+
+    const hits = [];
+    const checkSlot = (drawnNum, tier) => {
+      if (!drawnNum || drawnNum.length !== 4) return;
+      const isExact = drawnNum === targetNum;
+      const isPerm = mode === 'ibox' && !isExact && getPermSignature(drawnNum) === targetSig;
+      if (isExact || isPerm) {
+        const wonRm = (bigTbl[tier] || 0) * bigStake + (smallTbl[tier] || 0) * smallStake;
+        hits.push({
+          opName: opShortName || draw.operator || '',
+          date: draw.date,
+          drawnNum,
+          tier,
+          matchType: isExact ? 'exact' : 'ibox',
+          won: wonRm
+        });
+      }
+    };
+
+    checkSlot(draw.p1, 'p1');
+    checkSlot(draw.p2, 'p2');
+    checkSlot(draw.p3, 'p3');
+    for (const s of (draw.sp || [])) checkSlot(s, 'sp');
+    for (const c of (draw.co || [])) checkSlot(c, 'co');
+    return hits;
+  }
+
   function computeAnalytics(draws, options) {
     const opts = options || {};
     const tierMode = opts.tierMode || 'all';
@@ -170,6 +221,19 @@ window.MY4D.ENGINE = (function () {
     const totalDraws = draws.length;
     const halfLife = 45;
     const decayLambda = Math.LN2 / halfLife;
+
+    const drawDateIdx = new Int32Array(totalDraws);
+    let uniqueDatesCount = 0;
+    let prevDate = null;
+    for (let idx = 0; idx < totalDraws; idx++) {
+      const dt = draws[idx].date;
+      if (dt !== prevDate) {
+        uniqueDatesCount++;
+        prevDate = dt;
+      }
+      drawDateIdx[idx] = uniqueDatesCount - 1;
+    }
+    const maxDateIdx = Math.max(0, uniqueDatesCount - 1);
 
     const totalHits = new Uint16Array(10000);
     const weightedHits = new Float32Array(10000);
@@ -180,26 +244,11 @@ window.MY4D.ENGINE = (function () {
     const p3Hits = new Uint16Array(10000);
     const spHits = new Uint16Array(10000);
     const coHits = new Uint16Array(10000);
-    const lastSeenIdx = new Int32Array(10000).fill(-1);
+    const lastSeenDateIdx = new Int32Array(10000).fill(-1);
 
-    const posCounts = [
-      new Float64Array(10),
-      new Float64Array(10),
-      new Float64Array(10),
-      new Float64Array(10)
-    ];
-    const posRaw = [
-      new Uint32Array(10),
-      new Uint32Array(10),
-      new Uint32Array(10),
-      new Uint32Array(10)
-    ];
-    const recentPosCounts = [
-      new Float64Array(10),
-      new Float64Array(10),
-      new Float64Array(10),
-      new Float64Array(10)
-    ];
+    const posCounts = [new Float64Array(10), new Float64Array(10), new Float64Array(10), new Float64Array(10)];
+    const posRaw = [new Uint32Array(10), new Uint32Array(10), new Uint32Array(10), new Uint32Array(10)];
+    const recentPosCounts = [new Float64Array(10), new Float64Array(10), new Float64Array(10), new Float64Array(10)];
 
     const markov = [
       Array.from({ length: 10 }, () => new Float64Array(10)),
@@ -224,17 +273,18 @@ window.MY4D.ENGINE = (function () {
       Tue: [new Float64Array(10), new Float64Array(10), new Float64Array(10), new Float64Array(10)]
     };
 
-    const recentWindow = Math.min(60, Math.max(15, Math.floor(totalDraws * 0.12)));
-    const recentStart = Math.max(0, totalDraws - recentWindow);
+    const recentWindow = Math.min(60, Math.max(15, Math.floor(uniqueDatesCount * 0.12)));
+    const recentStartDateIdx = Math.max(0, uniqueDatesCount - recentWindow);
 
     let totalNumbers = 0;
     let totalWeighted = 0;
 
     for (let idx = 0; idx < totalDraws; idx++) {
       const draw = draws[idx];
-      const isRecent = idx >= recentStart;
-      const age = (totalDraws - 1) - idx;
-      const decay = Math.exp(-decayLambda * age);
+      const dDateIdx = drawDateIdx[idx];
+      const isRecent = dDateIdx >= recentStartDateIdx;
+      const ageInDrawDates = maxDateIdx - dDateIdx;
+      const decay = Math.exp(-decayLambda * ageInDrawDates);
 
       let wd = '';
       if (draw.date && draw.date.length === 10) {
@@ -274,7 +324,7 @@ window.MY4D.ENGINE = (function () {
         else if (tier === 'sp') spHits[code]++;
         else coHits[code]++;
 
-        lastSeenIdx[code] = idx;
+        lastSeenDateIdx[code] = dDateIdx;
         if (weekdayHits[wd]) weekdayHits[wd][code]++;
 
         if (w <= 0) continue;
@@ -323,13 +373,8 @@ window.MY4D.ENGINE = (function () {
         const bg = (d0 >= 5 ? 1 : 0) + (d1 >= 5 ? 1 : 0) + (d2 >= 5 ? 1 : 0) + (d3 >= 5 ? 1 : 0);
         bigDist[bg]++;
 
-        const eq01 = d0 === d1;
-        const eq02 = d0 === d2;
-        const eq03 = d0 === d3;
-        const eq12 = d1 === d2;
-        const eq13 = d1 === d3;
-        const eq23 = d2 === d3;
-        const pairs = (eq01 ? 1 : 0) + (eq02 ? 1 : 0) + (eq03 ? 1 : 0) + (eq12 ? 1 : 0) + (eq13 ? 1 : 0) + (eq23 ? 1 : 0);
+        const pairs = (d0 === d1 ? 1 : 0) + (d0 === d2 ? 1 : 0) + (d0 === d3 ? 1 : 0) +
+                      (d1 === d2 ? 1 : 0) + (d1 === d3 ? 1 : 0) + (d2 === d3 ? 1 : 0);
         if (pairs === 0) patternCounts.all_diff++;
         else if (pairs === 1) patternCounts.one_pair++;
         else if (pairs === 2) patternCounts.two_pair++;
@@ -342,13 +387,13 @@ window.MY4D.ENGINE = (function () {
     const seenGaps = [];
     let uniqueSeen = 0;
     for (let i = 0; i < 10000; i++) {
-      if (lastSeenIdx[i] >= 0) {
+      if (lastSeenDateIdx[i] >= 0) {
         uniqueSeen++;
-        const g = (totalDraws - 1) - lastSeenIdx[i];
+        const g = maxDateIdx - lastSeenDateIdx[i];
         gaps[i] = g;
         seenGaps.push(g);
       } else {
-        gaps[i] = totalDraws;
+        gaps[i] = uniqueDatesCount;
       }
     }
 
@@ -446,7 +491,7 @@ window.MY4D.ENGINE = (function () {
         sp: spHits[i],
         co: coHits[i],
         gap: gaps[i],
-        neverDrawn: lastSeenIdx[i] < 0
+        neverDrawn: lastSeenDateIdx[i] < 0
       }));
     };
 
@@ -459,7 +504,7 @@ window.MY4D.ENGINE = (function () {
     const hotP1 = buildRankList((a, b) => p1Hits[b] - p1Hits[a] || totalHits[b] - totalHits[a], 40, (i) => p1Hits[i] > 0);
     const hotRecent = buildRankList((a, b) => recentHits[b] - recentHits[a] || totalHits[b] - totalHits[a], 40, (i) => recentHits[i] > 0);
     const coldSeen = buildRankList((a, b) => totalHits[a] - totalHits[b] || gaps[b] - gaps[a], 40, (i) => totalHits[i] > 0);
-    const overdue = buildRankList((a, b) => gaps[b] - gaps[a] || totalHits[b] - totalHits[a], 40, (i) => lastSeenIdx[i] >= 0);
+    const overdue = buildRankList((a, b) => gaps[b] - gaps[a] || totalHits[b] - totalHits[a], 40, (i) => lastSeenDateIdx[i] >= 0);
 
     const weekdayTop = {};
     for (const wd of ['Wed', 'Sat', 'Sun', 'Tue']) {
@@ -479,6 +524,7 @@ window.MY4D.ENGINE = (function () {
 
     return {
       totalDraws,
+      uniqueDrawDates: uniqueDatesCount,
       totalNumbers,
       totalWeighted,
       uniqueSeen,
@@ -502,7 +548,7 @@ window.MY4D.ENGINE = (function () {
       spHits,
       coHits,
       gaps,
-      lastSeenIdx,
+      lastSeenIdx: lastSeenDateIdx,
       posRaw,
       posCounts,
       posProbs,
@@ -607,6 +653,9 @@ window.MY4D.ENGINE = (function () {
     }
 
     const reasons = [];
+    if (c.seedReason) {
+      reasons.push(c.seedReason);
+    }
     const hotDrums = drumDetails.filter((x) => x.rank <= 3);
     if (hotDrums.length >= 2) {
       reasons.push(`Strong drums: ${hotDrums.slice(0, 2).map((x) => `D${x.pos}='${x.digit}' (#${x.rank}, ${x.pct}%)`).join(' & ')}`);
@@ -620,11 +669,11 @@ window.MY4D.ENGINE = (function () {
     }
 
     if (c.recent >= 2) {
-      reasons.push(`Recent hot surge: hit ${c.recent}× in last ${analytics.recentWindow} draws`);
+      reasons.push(`Recent surge: hit ${c.recent}× in last ${analytics.recentWindow} draw dates`);
     } else if (!c.neverDrawn && analytics.gapMedian > 0 && c.gap >= analytics.gapMedian * 1.25) {
-      reasons.push(`Overdue ${c.gap} draws (${(c.gap / analytics.gapMedian).toFixed(1)}× median gap)`);
-    } else if (c.neverDrawn && analytics.totalDraws >= 200) {
-      reasons.push(`Unseen in last ${analytics.totalDraws.toLocaleString()} draws (max gap signal)`);
+      reasons.push(`Overdue ${c.gap} draw dates (${(c.gap / analytics.gapMedian).toFixed(1)}× median gap)`);
+    } else if (c.neverDrawn && (analytics.uniqueDrawDates || analytics.totalDraws) >= 200) {
+      reasons.push(`Unseen in ${(analytics.uniqueDrawDates || analytics.totalDraws).toLocaleString()} draw dates (max gap)`);
     }
 
     if (c.traits.sum >= 14 && c.traits.sum <= 22 && c.traits.even === 2) {
@@ -657,6 +706,17 @@ window.MY4D.ENGINE = (function () {
 
     const rng = createRng(seedText ? `${seedText}|${strategy}|${analytics.dateTo}` : null);
     const seedBonusHash = seedText ? hashSeed(seedText) : 0;
+
+    const decodedSeeds = (seedText && window.MY4D.I18N && window.MY4D.I18N.decodeLuckyInspiration)
+      ? window.MY4D.I18N.decodeLuckyInspiration(seedText)
+      : [];
+    const exactSeedMap = new Map();
+    const sigSeedMap = new Map();
+    for (const ds of decodedSeeds) {
+      exactSeedMap.set(ds.num, ds.source);
+      const sig = getPermSignature(ds.num);
+      if (!sigSeedMap.has(sig)) sigSeedMap.set(sig, `${ds.source} iBox`);
+    }
 
     const expHits = Math.max(0.5, analytics.expectedPerNumber);
     const medianGap = Math.max(10, analytics.gapMedian || 200);
@@ -748,9 +808,19 @@ window.MY4D.ENGINE = (function () {
         weights.cross * sCross;
 
       let seedBoost = 0;
+      let seedReason = null;
       if (seedText) {
-        const mix = ((i * 2654435761) ^ seedBonusHash) >>> 0;
-        seedBoost = ((mix % 1000) / 1000) * 0.22;
+        const sig = getPermSignature(numStr);
+        if (exactSeedMap.has(numStr)) {
+          seedBoost = 0.30;
+          seedReason = `Matched lucky seed (${exactSeedMap.get(numStr)})`;
+        } else if (sigSeedMap.has(sig)) {
+          seedBoost = 0.20;
+          seedReason = `Matched lucky seed permutation (${sigSeedMap.get(sig)})`;
+        } else {
+          const mix = ((i * 2654435761) ^ seedBonusHash) >>> 0;
+          seedBoost = ((mix % 1000) / 1000) * 0.14;
+        }
       }
 
       const noise = exploration > 0 ? rng() * exploration : 0;
@@ -762,6 +832,7 @@ window.MY4D.ENGINE = (function () {
         score: finalScore,
         baseScore,
         seedBoost,
+        seedReason,
         noise,
         rawSignals: {
           positional: sPositional,
@@ -796,7 +867,7 @@ window.MY4D.ENGINE = (function () {
     const seenSigs = new Set();
     for (let k = 0; k < candidates.length && selected.length < count; k++) {
       const c = candidates[k];
-      const sig = c.num.split('').sort().join('');
+      const sig = getPermSignature(c.num);
       if (seenSigs.has(sig) && candidates.length > count * 4) continue;
       seenSigs.add(sig);
       selected.push(c);
@@ -956,7 +1027,7 @@ window.MY4D.ENGINE = (function () {
     const out = [];
     const seenSigs = new Set();
     for (const entry of sorted) {
-      const sig = entry.num.split('').sort().join('');
+      const sig = getPermSignature(entry.num);
       if (seenSigs.has(sig) && sorted.length > 8) continue;
       seenSigs.add(sig);
       out.push(entry);
@@ -965,53 +1036,122 @@ window.MY4D.ENGINE = (function () {
     return out;
   }
 
-  function runBacktestComparison(draws, testDrawsCount, picksPerDraw) {
-    const N = Math.min(testDrawsCount || 40, Math.max(0, draws.length - 120));
-    const K = Math.min(5, Math.max(1, picksPerDraw || 4));
-    if (N < 10) return [];
-    const stratIds = ['ensemble', 'hot_momentum', 'overdue_gap', 'markov_chain', 'positional_freq', 'balanced_harmonic'];
-    const stats = {};
-    for (const s of stratIds) stats[s] = { strategy: s, exactHits: 0, iboxHits: 0, payoutRM: 0, costRM: 0 };
+  function scorePredictionsOnDraw(preds, actualDraw) {
+    const PAYOUTS = window.MY4D.CONSTANTS.PAYOUTS;
+    const slots = [];
+    if (actualDraw.p1) slots.push([actualDraw.p1, 'p1']);
+    if (actualDraw.p2) slots.push([actualDraw.p2, 'p2']);
+    if (actualDraw.p3) slots.push([actualDraw.p3, 'p3']);
+    for (const s of (actualDraw.sp || [])) if (s) slots.push([s, 'sp']);
+    for (const c of (actualDraw.co || [])) if (c) slots.push([c, 'co']);
 
-    const payoutMap = window.MY4D.CONSTANTS.PAYOUTS.big;
-    const startIdx = draws.length - N;
-    let cachedAnalytics = null;
-    for (let t = startIdx; t < draws.length; t++) {
-      if ((t - startIdx) % 8 === 0 || !cachedAnalytics) {
-        cachedAnalytics = computeAnalytics(draws.slice(0, t), { tierMode: 'all' });
-      }
-      const actual = draws[t];
-      const allMap = new Map();
-      const iboxSet = new Set();
-      const addNum = (num, tier) => {
-        if (!num) return;
-        if (!allMap.has(num)) allMap.set(num, tier);
-        iboxSet.add(num.split('').sort().join(''));
-      };
-      addNum(actual.p1, 'p1'); addNum(actual.p2, 'p2'); addNum(actual.p3, 'p3');
-      for (const s of (actual.sp || [])) addNum(s, 'sp');
-      for (const c of (actual.co || [])) addNum(c, 'co');
+    let exactHits = 0;
+    let top3Hits = 0;
+    let iboxHits = 0;
+    let straightWinRM = 0;
+    let iboxWinRM = 0;
+    const matchedEvents = [];
 
-      for (const s of stratIds) {
-        const preds = generatePredictions(cachedAnalytics, { strategy: s, count: K, exploration: 0, seed: '' });
-        stats[s].costRM += K;
-        for (const p of preds) {
-          if (allMap.has(p.num)) {
-            stats[s].exactHits++;
-            stats[s].payoutRM += payoutMap[allMap.get(p.num)] || 0;
+    for (const p of preds) {
+      const pSig = getPermSignature(p.num);
+      const perms = p.traits ? p.traits.perms : getPermInfo(p.num).perms;
+      const iboxTbl = PAYOUTS.ipermBig[perms] || PAYOUTS.ipermBig[24];
+
+      for (let idx = 0; idx < slots.length; idx++) {
+        const [drawnNum, tier] = slots[idx];
+        if (drawnNum === p.num) {
+          exactHits++;
+          if (tier === 'p1' || tier === 'p2' || tier === 'p3') top3Hits++;
+          const wonS = PAYOUTS.big[tier] || 0;
+          straightWinRM += wonS;
+          matchedEvents.push({ date: actualDraw.date, num: p.num, drawnNum, tier, matchType: 'Straight', payout: wonS });
+        }
+        if (getPermSignature(drawnNum) === pSig) {
+          iboxHits++;
+          const wonIb = iboxTbl[tier] || 0;
+          iboxWinRM += wonIb;
+          if (drawnNum !== p.num) {
+            matchedEvents.push({ date: actualDraw.date, num: p.num, drawnNum, tier, matchType: `iBox ${perms}P`, payout: wonIb });
           }
-          if (iboxSet.has(p.num.split('').sort().join(''))) stats[s].iboxHits++;
         }
       }
     }
+
+    return { exactHits, top3Hits, iboxHits, straightWinRM, iboxWinRM, matchedEvents };
+  }
+
+  function buildPriorCrossAnalytics(crossOpDatasets, cutoffDate) {
+    if (!Array.isArray(crossOpDatasets) || !crossOpDatasets.length || !cutoffDate) return null;
+    return crossOpDatasets.map((opDraws) => {
+      if (!Array.isArray(opDraws) || !opDraws.length) return null;
+      const prior = opDraws.filter((d) => d.date < cutoffDate);
+      return prior.length ? computeAnalytics(prior, { tierMode: 'all' }) : null;
+    });
+  }
+
+  function runBacktestComparison(draws, testDrawsCount, picksPerDraw, btOptions) {
+    const opts = btOptions || {};
+    const N = Math.min(testDrawsCount || 40, Math.max(0, draws.length - 120));
+    const K = Math.min(6, Math.max(1, picksPerDraw || 4));
+    if (N < 10) return [];
+
+    const stratIds = [
+      'ensemble',
+      'hot_momentum',
+      'overdue_gap',
+      'markov_chain',
+      'positional_freq',
+      'balanced_harmonic',
+      'cross_operator'
+    ];
+    if (opts.includeCustom && opts.customWeights) {
+      stratIds.unshift('custom');
+    }
+
+    const stats = {};
+    for (const s of stratIds) {
+      stats[s] = { strategy: s, exactHits: 0, iboxHits: 0, payoutRM: 0, iboxPayoutRM: 0, costRM: 0 };
+    }
+
+    const startIdx = draws.length - N;
+    let cachedAnalytics = null;
+    let cachedCross = null;
+    for (let t = startIdx; t < draws.length; t++) {
+      const actual = draws[t];
+      if ((t - startIdx) % 8 === 0 || !cachedAnalytics) {
+        cachedAnalytics = computeAnalytics(draws.slice(0, t), { tierMode: opts.tierMode || 'all' });
+        cachedCross = buildPriorCrossAnalytics(opts.crossOpDatasets, actual.date);
+      }
+
+      for (const s of stratIds) {
+        const preds = generatePredictions(cachedAnalytics, {
+          strategy: s,
+          customWeights: s === 'custom' ? opts.customWeights : undefined,
+          patternFilter: opts.patternFilter || 'any',
+          count: K,
+          exploration: 0,
+          seed: ''
+        }, cachedCross);
+
+        const outcome = scorePredictionsOnDraw(preds, actual);
+        stats[s].costRM += K;
+        stats[s].exactHits += outcome.exactHits;
+        stats[s].iboxHits += outcome.iboxHits;
+        stats[s].payoutRM += outcome.straightWinRM;
+        stats[s].iboxPayoutRM += outcome.iboxWinRM;
+      }
+    }
+
     return stratIds.map((s) => ({
       ...stats[s],
       totalPicks: N * K,
-      roiPct: stats[s].costRM > 0 ? Number((((stats[s].payoutRM - stats[s].costRM) / stats[s].costRM) * 100).toFixed(1)) : 0
+      roiPct: stats[s].costRM > 0 ? Number((((stats[s].payoutRM - stats[s].costRM) / stats[s].costRM) * 100).toFixed(1)) : 0,
+      iboxRoiPct: stats[s].costRM > 0 ? Number((((stats[s].iboxPayoutRM - stats[s].costRM) / stats[s].costRM) * 100).toFixed(1)) : 0
     }));
   }
 
-  function runBacktest(draws, strategy, testDrawsCount, picksPerDraw) {
+  function runBacktest(draws, strategy, testDrawsCount, picksPerDraw, btOptions) {
+    const opts = btOptions || {};
     const N = Math.min(testDrawsCount || 40, Math.max(0, draws.length - 120));
     const K = Math.min(10, Math.max(1, picksPerDraw || 5));
     if (N < 10) {
@@ -1024,54 +1164,40 @@ window.MY4D.ENGINE = (function () {
     let top3Hits = 0;
     let totalCostRM = 0;
     let totalPayoutBigRM = 0;
+    let totalPayoutIboxRM = 0;
     const hitLog = [];
 
     let cachedAnalytics = null;
+    let cachedCross = null;
     for (let t = startIdx; t < draws.length; t++) {
+      const actual = draws[t];
       if ((t - startIdx) % 5 === 0 || !cachedAnalytics) {
-        cachedAnalytics = computeAnalytics(draws.slice(0, t), { tierMode: 'all' });
+        cachedAnalytics = computeAnalytics(draws.slice(0, t), { tierMode: opts.tierMode || 'all' });
+        cachedCross = buildPriorCrossAnalytics(opts.crossOpDatasets, actual.date);
       }
       const preds = generatePredictions(cachedAnalytics, {
         strategy,
+        customWeights: strategy === 'custom' ? opts.customWeights : undefined,
+        patternFilter: opts.patternFilter || 'any',
         count: K,
-        exploration: 0.02,
-        seed: `bt-${t}`
-      });
+        exploration: 0,
+        seed: ''
+      }, cachedCross);
 
-      const actual = draws[t];
-      const allMap = new Map();
-      const iboxSet = new Set();
-      const addNum = (num, tier) => {
-        if (!num) return;
-        if (!allMap.has(num)) allMap.set(num, tier);
-        iboxSet.add(num.split('').sort().join(''));
-      };
-      addNum(actual.p1, 'p1');
-      addNum(actual.p2, 'p2');
-      addNum(actual.p3, 'p3');
-      for (const s of (actual.sp || [])) addNum(s, 'sp');
-      for (const c of (actual.co || [])) addNum(c, 'co');
-
-      const payoutMap = window.MY4D.CONSTANTS.PAYOUTS.big;
+      const outcome = scorePredictionsOnDraw(preds, actual);
       totalCostRM += K;
-
-      for (const p of preds) {
-        if (allMap.has(p.num)) {
-          const tier = allMap.get(p.num);
-          exactHits++;
-          if (tier === 'p1' || tier === 'p2' || tier === 'p3') top3Hits++;
-          const won = payoutMap[tier] || 0;
-          totalPayoutBigRM += won;
-          hitLog.push({ date: actual.date, num: p.num, tier, payout: won });
-        }
-        const sig = p.num.split('').sort().join('');
-        if (iboxSet.has(sig)) iboxHits++;
-      }
+      exactHits += outcome.exactHits;
+      top3Hits += outcome.top3Hits;
+      iboxHits += outcome.iboxHits;
+      totalPayoutBigRM += outcome.straightWinRM;
+      totalPayoutIboxRM += outcome.iboxWinRM;
+      for (const ev of outcome.matchedEvents) hitLog.push(ev);
     }
 
     const totalPicks = N * K;
     const expectedRandomHits = totalPicks * (23 / 10000);
     const roiPct = totalCostRM > 0 ? ((totalPayoutBigRM - totalCostRM) / totalCostRM) * 100 : 0;
+    const iboxRoiPct = totalCostRM > 0 ? ((totalPayoutIboxRM - totalCostRM) / totalCostRM) * 100 : 0;
 
     return {
       strategy,
@@ -1084,8 +1210,10 @@ window.MY4D.ENGINE = (function () {
       expectedRandomHits: Number(expectedRandomHits.toFixed(2)),
       totalCostRM,
       totalPayoutBigRM,
+      totalPayoutIboxRM,
       roiPct: Number(roiPct.toFixed(1)),
-      hitLog: hitLog.slice(-15).reverse()
+      iboxRoiPct: Number(iboxRoiPct.toFixed(1)),
+      hitLog: hitLog.slice(-20).reverse()
     };
   }
 
@@ -1172,27 +1300,28 @@ window.MY4D.ENGINE = (function () {
     return Array.from(map.values()).sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
   }
 
-  function autoCalibrateWeights(draws) {
+  function autoCalibrateWeights(draws, crossOpDatasets) {
     const N = Math.min(45, Math.max(0, draws.length - 150));
     if (N < 12) return null;
     const profiles = [
-      { name: 'Balanced Ensemble', weights: { positional: 22, hot: 20, overdue: 16, markov: 16, balanced: 14, cross: 12 } },
-      { name: 'EWMA Recency + 3D Chain', weights: { positional: 18, hot: 34, overdue: 8, markov: 26, balanced: 8, cross: 6 } },
-      { name: 'Bayesian Drums + Balance', weights: { positional: 36, hot: 12, overdue: 12, markov: 14, balanced: 22, cross: 4 } },
-      { name: 'Overdue Mean-Reversion', weights: { positional: 14, hot: 6, overdue: 44, markov: 12, balanced: 18, cross: 6 } },
-      { name: 'Markov 2D/3D Specialist', weights: { positional: 16, hot: 18, overdue: 10, markov: 40, balanced: 10, cross: 6 } }
+      { name: 'Balanced Ensemble / 六合一均衡', weights: { positional: 22, hot: 20, overdue: 16, markov: 16, balanced: 14, cross: 12 } },
+      { name: 'EWMA Recency + 3D Chain / 近期热度+连号', weights: { positional: 18, hot: 34, overdue: 8, markov: 26, balanced: 8, cross: 6 } },
+      { name: 'Bayesian Drums + Balance / 贝叶斯位频+和值', weights: { positional: 36, hot: 12, overdue: 12, markov: 14, balanced: 22, cross: 4 } },
+      { name: 'Overdue Mean-Reversion / 冷号遗漏回补', weights: { positional: 14, hot: 6, overdue: 44, markov: 12, balanced: 18, cross: 6 } },
+      { name: 'Markov 2D/3D Specialist / 马尔可夫尾数专家', weights: { positional: 16, hot: 18, overdue: 10, markov: 40, balanced: 10, cross: 6 } },
+      { name: 'Big-3 Cross-Op Sync / 三家共振加强', weights: { positional: 14, hot: 18, overdue: 8, markov: 14, balanced: 12, cross: 34 } }
     ];
 
-    const scores = profiles.map((p) => ({ ...p, exactHits: 0, iboxHits: 0, totalPicks: 0 }));
+    const scores = profiles.map((p) => ({ ...p, exactHits: 0, iboxHits: 0, iboxPayoutRM: 0, totalPicks: 0 }));
     const startIdx = draws.length - N;
     let cachedA = null;
+    let cachedCross = null;
     for (let t = startIdx; t < draws.length; t++) {
+      const actual = draws[t];
       if ((t - startIdx) % 9 === 0 || !cachedA) {
         cachedA = computeAnalytics(draws.slice(0, t), { tierMode: 'all' });
+        cachedCross = buildPriorCrossAnalytics(crossOpDatasets, actual.date);
       }
-      const actual = draws[t];
-      const exactSet = new Set([actual.p1, actual.p2, actual.p3, ...(actual.sp || []), ...(actual.co || [])].filter(Boolean));
-      const iboxSet = new Set(Array.from(exactSet).map((n) => n.split('').sort().join('')));
 
       for (let pi = 0; pi < profiles.length; pi++) {
         const picks = generatePredictions(cachedA, {
@@ -1201,24 +1330,26 @@ window.MY4D.ENGINE = (function () {
           count: 4,
           patternFilter: 'all_diff',
           exploration: 0
-        });
+        }, cachedCross);
+        const outcome = scorePredictionsOnDraw(picks, actual);
         scores[pi].totalPicks += picks.length;
-        for (const pk of picks) {
-          if (exactSet.has(pk.num)) scores[pi].exactHits++;
-          if (iboxSet.has(pk.num.split('').sort().join(''))) scores[pi].iboxHits++;
-        }
+        scores[pi].exactHits += outcome.exactHits;
+        scores[pi].iboxHits += outcome.iboxHits;
+        scores[pi].iboxPayoutRM += outcome.iboxWinRM;
       }
     }
 
-    scores.sort((a, b) => (b.exactHits * 6 + b.iboxHits) - (a.exactHits * 6 + a.iboxHits));
+    scores.sort((a, b) => (b.exactHits * 6 + b.iboxHits) - (a.exactHits * 6 + a.iboxHits) || b.iboxPayoutRM - a.iboxPayoutRM);
     return { best: scores[0], all: scores, drawsTested: N };
   }
 
   return {
     getPermInfo,
     getPermutations,
+    getPermSignature,
     inspectNumberTraits,
     exactIboxHitPct,
+    evaluatePickWinsOnDraw,
     filterDrawsByWindow,
     computeAnalytics,
     getStrategyWeights,

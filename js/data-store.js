@@ -11,9 +11,14 @@ window.MY4D.DATA_STORE = (function () {
     LIVE_LATEST: 'my4d_live_latest_v1',
     LIVE_SCHEDULE: 'my4d_live_schedule_v1',
     SYNC_META: 'my4d_sync_meta_v1',
-    SAVED_PICKS: 'my4d_saved_picks_v1',
+    SAVED_PICKS: 'my4d_saved_picks_v2',
+    LEGACY_PICKS: 'my4d_saved_picks_v1',
+    BUDGET_CAP_RM: 'my4d_budget_cap_rm_v1',
     THEME: 'my4d_theme_v1'
   };
+
+  const IDB_NAME = 'my4d_pulse_archive_v1';
+  const IDB_STORE = 'operator_bundles';
 
   const state = {
     datasets: {
@@ -33,6 +38,7 @@ window.MY4D.DATA_STORE = (function () {
       lastApiSync: null,
       apiOnline: false,
       githubOnline: false,
+      idbCached: false,
       bundledDate: '2026-12-27'
     }
   };
@@ -63,6 +69,113 @@ window.MY4D.DATA_STORE = (function () {
       });
     }
     return out;
+  }
+
+  function serializeCompactBundle(draws) {
+    if (!Array.isArray(draws) || !draws.length) return '';
+    const rows = [];
+    for (let i = 0; i < draws.length; i++) {
+      const d = draws[i];
+      if (!d || !d.date) continue;
+      rows.push(
+        `${d.date}|${d.drawSeq || ''}|${d.p1 || ''},${d.p2 || ''},${d.p3 || ''};${(d.sp || []).join(',')};${(d.co || []).join(',')}`
+      );
+    }
+    return rows.join('\n');
+  }
+
+  function openArchiveIdb() {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  async function saveAllDatasetsToIdb() {
+    const db = await openArchiveIdb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        const store = tx.objectStore(IDB_STORE);
+        for (const opId of Object.keys(state.datasets)) {
+          const arr = state.datasets[opId];
+          if (arr && arr.length > 0) {
+            store.put(serializeCompactBundle(arr), opId);
+          }
+        }
+        tx.oncomplete = () => {
+          state.syncMeta.idbCached = true;
+          db.close();
+          resolve(true);
+        };
+        tx.onerror = () => {
+          db.close();
+          resolve(false);
+        };
+      } catch (_) {
+        db.close();
+        resolve(false);
+      }
+    });
+  }
+
+  async function hydrateFromIdb() {
+    const db = await openArchiveIdb();
+    if (!db) return 0;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const store = tx.objectStore(IDB_STORE);
+        const ops = Object.keys(state.datasets);
+        let pending = ops.length;
+        let restoredDraws = 0;
+
+        ops.forEach((opId) => {
+          const req = store.get(opId);
+          req.onsuccess = () => {
+            if (typeof req.result === 'string' && req.result.length > 0) {
+              const parsed = parseCompactBundle(req.result);
+              if (parsed.length) {
+                state.datasets[opId] = mergeDraws(state.datasets[opId], parsed);
+                restoredDraws += state.datasets[opId].length;
+              }
+            }
+            pending--;
+            if (pending === 0) {
+              if (restoredDraws > 0) state.syncMeta.idbCached = true;
+              db.close();
+              resolve(restoredDraws);
+            }
+          };
+          req.onerror = () => {
+            pending--;
+            if (pending === 0) {
+              db.close();
+              resolve(restoredDraws);
+            }
+          };
+        });
+      } catch (_) {
+        db.close();
+        resolve(0);
+      }
+    });
   }
 
   function parseCsvText(csvText) {
@@ -212,19 +325,21 @@ window.MY4D.DATA_STORE = (function () {
   }
 
   function persistExtraDraws() {
+    const hasBundledJs = Boolean(window.__MY4D_BUNDLED__ && window.__MY4D_BUNDLED__.magnum);
     const extra = {};
     for (const opId of Object.keys(state.datasets)) {
       const list = state.datasets[opId];
       if (!list || !list.length) continue;
-      if (OPERATORS[opId] && OPERATORS[opId].hasLocalArchive) {
+      if (hasBundledJs && OPERATORS[opId] && OPERATORS[opId].hasLocalArchive) {
         const newer = list.filter((d) => d.date > '2026-12-27');
         if (newer.length) extra[opId] = newer;
       } else {
-        extra[opId] = list.slice(-60);
+        extra[opId] = list.slice(-150);
       }
     }
     saveJsonStorage(STORAGE_KEYS.EXTRA_DRAWS, extra);
     saveJsonStorage(STORAGE_KEYS.SYNC_META, state.syncMeta);
+    saveAllDatasetsToIdb();
   }
 
   async function syncLiveApi(onProgress) {
@@ -304,25 +419,30 @@ window.MY4D.DATA_STORE = (function () {
     const summary = { ok: false, added: 0, operators: {}, error: null };
 
     try {
-      for (const opId of BIG_THREE_IDS) {
-        const op = OPERATORS[opId];
-        report(`Downloading latest ${op.name} archive from GitHub...`);
-        const res = await fetch(op.githubCsvUrl, { cache: 'no-cache' });
-        if (!res.ok) throw new Error(`${op.name} GitHub HTTP ${res.status}`);
-        const text = await res.text();
-        const parsed = parseCsvText(text);
-        const before = state.datasets[opId].length;
-        state.datasets[opId] = mergeDraws(state.datasets[opId], parsed);
-        const delta = Math.max(0, state.datasets[opId].length - before);
+      report('Downloading 40-year Magnum, Sports Toto & Da Ma Cai archives in parallel...');
+      const downloads = await Promise.all(
+        BIG_THREE_IDS.map(async (opId) => {
+          const op = OPERATORS[opId];
+          const res = await fetch(op.githubCsvUrl, { cache: 'no-cache' });
+          if (!res.ok) throw new Error(`${op.name} GitHub HTTP ${res.status}`);
+          const text = await res.text();
+          return { opId, parsed: parseCsvText(text) };
+        })
+      );
+
+      for (const item of downloads) {
+        const before = state.datasets[item.opId].length;
+        state.datasets[item.opId] = mergeDraws(state.datasets[item.opId], item.parsed);
+        const delta = Math.max(0, state.datasets[item.opId].length - before);
         summary.added += delta;
-        summary.operators[opId] = { total: state.datasets[opId].length, added: delta };
+        summary.operators[item.opId] = { total: state.datasets[item.opId].length, added: delta };
       }
 
       state.syncMeta.lastGithubSync = new Date().toISOString();
       state.syncMeta.githubOnline = true;
       persistExtraDraws();
       summary.ok = true;
-      report('GitHub archive sync complete!');
+      report('GitHub 40-year archive synced and cached locally in IndexedDB!');
     } catch (err) {
       state.syncMeta.githubOnline = false;
       summary.error = err && err.message ? err.message : 'Unable to reach raw.githubusercontent.com';
@@ -375,11 +495,30 @@ window.MY4D.DATA_STORE = (function () {
   }
 
   function getSavedPicks() {
-    return loadJsonStorage(STORAGE_KEYS.SAVED_PICKS, []);
+    const v2 = loadJsonStorage(STORAGE_KEYS.SAVED_PICKS, null);
+    if (Array.isArray(v2)) return v2;
+    const legacy = loadJsonStorage(STORAGE_KEYS.LEGACY_PICKS, []);
+    if (Array.isArray(legacy) && legacy.length) {
+      const migrated = legacy.map((p) => Object.assign({ mode: 'ibox' }, p));
+      saveJsonStorage(STORAGE_KEYS.SAVED_PICKS, migrated);
+      return migrated;
+    }
+    return [];
   }
 
   function savePicks(picks) {
     saveJsonStorage(STORAGE_KEYS.SAVED_PICKS, picks);
+  }
+
+  function getBudgetCapRm() {
+    const val = Number(loadJsonStorage(STORAGE_KEYS.BUDGET_CAP_RM, 10));
+    return Number.isFinite(val) && val > 0 ? val : 10;
+  }
+
+  function saveBudgetCapRm(val) {
+    const clean = Math.max(1, Math.min(5000, Number(val) || 10));
+    saveJsonStorage(STORAGE_KEYS.BUDGET_CAP_RM, clean);
+    return clean;
   }
 
   function getCombinedBigThreeDraws() {
@@ -400,6 +539,7 @@ window.MY4D.DATA_STORE = (function () {
     let latest = '0000-00-00';
     for (const opId of BIG_THREE_IDS) {
       const arr = state.datasets[opId];
+      if (!arr || !arr.length) continue;
       totalDraws += arr.length;
       for (const d of arr) {
         if (d.date < earliest) earliest = d.date;
@@ -414,6 +554,8 @@ window.MY4D.DATA_STORE = (function () {
     state,
     STORAGE_KEYS,
     initOffline,
+    hydrateFromIdb,
+    saveAllDatasetsToIdb,
     syncLiveApi,
     syncGitHubCsvs,
     fetchLiveNumberLookup,
@@ -421,6 +563,8 @@ window.MY4D.DATA_STORE = (function () {
     exportOperatorCsv,
     getSavedPicks,
     savePicks,
+    getBudgetCapRm,
+    saveBudgetCapRm,
     getCombinedBigThreeDraws,
     getTotalStatsSummary,
     loadJsonStorage,
